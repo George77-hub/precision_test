@@ -1,0 +1,64 @@
+# 测试目标：
+# 1 框架内可以测试任意两个接口结果的精度差异
+# 2 可以分析多份精度测试结果之间的差异
+
+# ===========================================================================================================
+
+# 现有框架存在的问题，以及无法适用于 Atomic Op 测试的原因：
+# 1 测试不同数量的输入和输出算子时，每次需要重写测试类及数据搬运部分。
+# 2 对于需要测试多种类型组合的算子（如 Add 的混合精度运算，共 729 种类型组合），每种类型均需手动编写输入数据。
+
+# 目标：
+# 1 构建统一的测试框架，支持 任意多输入和输出 的数据类型及大小。
+# 2 使用统一的全局函数，隐藏 L1 到 L3 到 的数据搬运部分。
+# 3 提供一组通用数据，简化测试用例的添加和使用流程。
+
+# vetp：Variables + MetaTemplates + Tuple
+
+# ============================================================================================================
+
+# 文件组成和说明:
+
+├── check_data.py                    # 对比不同时间段生成的ulp误差文件内容是否完全一致
+├── drawing.py                       # 基于计算生成的ulp误差文件画图
+├── gen_html.py                      # 将生成的文件链接和图片整理到一个html中，方便查看结果
+├── include                          #头文件：
+│   ├── api_wrapper
+│   │   ├── api_wrapper.h          # 测试目标
+│   │   ├── cuda_api_wrapper.h     # CUDA API
+│   │   ├── mpfr_api_wrapper.h     # MPFR API
+│   │   ├── tcle_api_wrapper.h     # TCLE API
+│   │   └── type.h                 # 数据类型定义
+│   ├── utils
+│   │   ├── data_utils.h           # 数据生成及对比: ArgvManager：命令行参数管理器；CalType：各类型的精度参数（有效位数，最大/最小指数值等）；my_nextval：根据step生成下一个有效数据(支持+-step)；generate_data:根据step生成下一个有效数据（step为0时，float采用默认生成规则（next_data_float）；MPFRFloat：浮点值和mpfr类型值相互转换；）；ulp：计算ulp误差单位；get_diff_abs_in_ulp：两数之间的ulp误差；check_ulp：计算所有数据的ulp误差结果
+│   │   └── ptr_tuple_utils.h      # 指针元组的malloc/free/cpy/memset 等操作
+│   └── vetp.h                      # 测试框架相关：定义测试数据 type(DISPATCH_TYPE_*); shape(DATA_SHAPE_*); kernel函数接口；输出文件格式；GeneralTestFixture（测试主体）
+├── read_data.py                     # 读取ulp误差文件内数据
+├── run_test_daily.sh                # 测试运行脚本
+├── testPrecisionAbs.cu              # 测试文件
+├── ... ...
+
+# check_data.py   drawing.py   gen_html.py 这三个都是用来处理测试结果的
+
+# api_wrapper 这里是需要测试的 API 接口函数，
+# 接口类型：
+● host端：
+  ○ GNU MPFR library 数学函数的理论计算结果（支持各种精度）
+    需要注意的是，由于浮点数的表示和计算的本质，所有的浮点数运算都有可能存在一定的误差。
+    即使使用了正确的舍入，mpfr函数的结果也可能会有微小的误差，
+    例如：使用GMP_RNDN（或者MPFR_RNDN）模式时，mpfr_add函数的结果的误差最大为0.5ULP，mpfr_sin函数的误差最大为1ULP。
+
+
+  ○ C++接口
+    不在MPFR提供的数学函数覆盖之内时，需考虑C++接口
+
+● device端：
+  ○ CUDA
+    ■ C++ Standard Library API (std::logf)
+    ■ C Standard Library API (logf)
+    ■ CUDA Match API (__logf)
+    ■ ... ...
+  ○ GCU
+    ■ gcu fast
+    ■ libdevice
+    ■ ... ...
